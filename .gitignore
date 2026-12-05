@@ -1,0 +1,15 @@
+# rahasia
+.env
+
+# python / jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# file besar (simpan di Google Drive kalau > 100 MB, tulis link-nya di README)
+data/processed/embeddings_*.npy
+
+# lain-lain
+.DS_Store
