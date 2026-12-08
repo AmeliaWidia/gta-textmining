@@ -49,6 +49,14 @@ GTA_COLORS = [            # kategori / cluster pada grafik
 BACKGROUND_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "background.jpg")
 SIDEBAR_BACKGROUND_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "sidebar.jpg")
 
+# Batas upload CSV: dihitung dari baris data (header tidak dihitung). File di atas batas ditolak utuh, tidak dipotong.
+MAX_UPLOAD_ROWS = 2000
+COMMENT_COLUMN_HINTS = ("comment", "komentar", "text", "teks", "review", "content", "body", "message", "pesan")
+MAX_UPLOAD_WARNING = (
+    "Perhatian! Maksimal upload adalah 2.000 baris data per file CSV. File dengan lebih dari 2.000 baris "
+    "akan otomatis ditolak untuk menghindari keterbatasan memori dan risiko Streamlit mengalami crash."
+)
+
 st.set_page_config(page_title="GTA VI Topic Explorer", page_icon="🎮", layout="wide")
 
 
@@ -1156,6 +1164,61 @@ def render_upload_summary(result, total_uploaded=None):
     )
 
 
+def validate_csv_upload(raw):
+    """Validasi file CSV sebelum preprocessing/prediksi. Hanya membaca dan memeriksa, tidak memproses teks.
+
+    Mengembalikan dict: status ('ok', 'too_many_rows', 'empty', 'no_comment_column', 'unreadable'),
+    rows (jumlah baris data tanpa header), data (DataFrame, hanya bila ok), comment_columns, message.
+    File dibaca satu kali dengan batas MAX_UPLOAD_ROWS + 1 baris; jumlah baris penuh baru dihitung
+    (tanpa menyimpan data) bila file melebihi batas, hanya agar pesan penolakan menyebut jumlah yang benar.
+    """
+    import io
+
+    result = {"status": "unreadable", "rows": 0, "data": None, "comment_columns": [], "message": ""}
+    try:
+        data = pd.read_csv(io.BytesIO(raw), nrows=MAX_UPLOAD_ROWS + 1)
+    except pd.errors.EmptyDataError:
+        result.update(status="empty", message="File CSV tidak memiliki data yang dapat diproses.")
+        return result
+    except Exception as error:  # encoding rusak, format CSV tidak valid, dll.
+        result["message"] = f"File CSV tidak dapat dibaca: {error}"
+        return result
+
+    if len(data) > MAX_UPLOAD_ROWS:
+        total = 0
+        try:
+            for chunk in pd.read_csv(io.BytesIO(raw), usecols=[0], dtype=str, chunksize=5000):
+                total += len(chunk)
+        except Exception:
+            total = len(data)
+        del data
+        result.update(
+            status="too_many_rows", rows=total,
+            message=(f"Upload ditolak! File memiliki {_format_id_number(total)} baris data, sedangkan batas "
+                     f"maksimal adalah {_format_id_number(MAX_UPLOAD_ROWS)} baris. "
+                     "Silakan bagi dataset menjadi beberapa file."))
+        return result
+
+    if data.empty or len(data.columns) == 0:
+        result.update(status="empty", message="File CSV tidak memiliki data yang dapat diproses.")
+        return result
+
+    comment_columns = [column for column in data.columns
+                       if any(hint in re.sub(r"[^a-z0-9]+", "_", str(column).casefold())
+                              for hint in COMMENT_COLUMN_HINTS)]
+    if not comment_columns:
+        result.update(
+            status="no_comment_column", rows=len(data),
+            message="File tidak memiliki kolom komentar yang diperlukan. Silakan periksa kembali struktur CSV.")
+        return result
+
+    result.update(
+        status="ok", rows=len(data), data=data, comment_columns=comment_columns,
+        message=(f"File berhasil divalidasi: {_format_id_number(len(data))} baris data. "
+                 "File memenuhi batas maksimal upload dan siap diproses."))
+    return result
+
+
 def render_input_page():
     st.title("Input & Prediksi")
     st.caption("Masukkan komentar langsung atau unggah CSV. Sistem mendeteksi bahasa setiap komentar secara otomatis.")
@@ -1178,30 +1241,35 @@ def render_input_page():
 
     with st.container(border=True, key="gta_card_input_csv"):
         st.subheader("B. Upload file CSV")
+        st.warning(MAX_UPLOAD_WARNING)
         uploaded = st.file_uploader("Pilih file CSV", type=["csv"], key="prediction_csv")
         if uploaded is not None:
-            file_signature = (uploaded.name, uploaded.size)
+            file_signature = (uploaded.name, uploaded.size, getattr(uploaded, "file_id", None))
             if st.session_state.get("upload_signature") != file_signature:
                 st.session_state["upload_signature"] = file_signature
                 st.session_state["latest_upload_result"] = None
                 st.session_state["latest_upload_file"] = None
                 st.session_state["latest_upload_total_rows"] = None
-            try:
-                uploaded.seek(0)
-                data = pd.read_csv(uploaded)
-            except Exception as error:
-                st.error(f"File CSV tidak dapat dibaca: {error}")
-                return
+                st.session_state["upload_serial"] = st.session_state.get("upload_serial", 0) + 1
+                # Validasi dilakukan sekali per file (bukan di setiap rerun) dan sebelum preprocessing/prediksi.
+                st.session_state["csv_validation"] = validate_csv_upload(uploaded.getvalue())
+            validation = st.session_state["csv_validation"]
+            serial = st.session_state["upload_serial"]
 
-            if data.empty or len(data.columns) == 0:
-                st.warning("File CSV tidak memiliki baris atau kolom untuk diproses.")
+            if validation["status"] != "ok":
+                st.error(validation["message"])
                 return
+            st.success(validation["message"])
 
-            text_column = st.selectbox("Pilih kolom yang berisi komentar", data.columns, key="csv_text_column")
+            data = validation["data"]
+            text_column = st.selectbox(
+                "Pilih kolom yang berisi komentar", data.columns,
+                index=list(data.columns).index(validation["comment_columns"][0]),
+                key=f"csv_text_column_{serial}")
             max_rows = st.number_input(
-                "Jumlah baris yang diproses", min_value=1, max_value=2000,
-                value=min(300, len(data)), step=50,
-                help="Maksimal 2.000 baris per proses untuk menjaga penggunaan memori.",
+                "Jumlah baris yang diproses", min_value=1, max_value=len(data),
+                value=len(data), step=50, key=f"csv_max_rows_{serial}",
+                help="Secara bawaan seluruh baris data diproses. Kurangi hanya bila ingin mencoba sebagian data.",
             )
             if len(data) > max_rows:
                 st.caption(f"File berisi {len(data):,} baris; yang diproses adalah {int(max_rows):,} baris pertama.")
