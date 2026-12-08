@@ -202,6 +202,12 @@ button[data-testid="stBaseButton-secondary"]{background:rgba(42,29,90,.78);borde
   background:linear-gradient(90deg,#E8629C,#BC60A2);border:1px solid rgba(255,255,255,.18);color:#fff}
 .stButton > button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{filter:brightness(1.08);border-color:rgba(255,255,255,.35)}
 
+/* Judul kartu selalu utuh: boleh turun baris */
+[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *,[data-testid="stMetricValue"],[data-testid="stMetricValue"] *{
+  white-space:normal !important;overflow:visible !important;text-overflow:clip !important;overflow-wrap:break-word}
+[data-testid="stMain"] [data-testid="stColumn"] [data-testid="stElementContainer"]:has(> [data-testid="stMetric"]),
+[data-testid="stMain"] [data-testid="stColumn"] [data-testid="stMetric"]{min-height:7.2rem}
+
 /* Input, textarea, select, number, file uploader */
 [data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"] > div{
   background-color:rgba(18,12,40,.82) !important;border-color:rgba(206,168,238,.38) !important}
@@ -730,7 +736,7 @@ def _inline_markdown_to_html(value):
 
 
 def _sentence_bullets(text):
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z*])", str(text).strip())
+    parts = re.split(r"(?<=[.!?])\s+(?=\*{0,2}[A-Z])", str(text).strip())
     return "".join(f"<li>{_inline_markdown_to_html(part)}</li>" for part in parts)
 
 
@@ -768,6 +774,7 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
             .evaluation-card-body li:last-child{margin-bottom:0}
             .evaluation-card--decision{background:rgba(46,31,96,.78);border-color:rgba(232,98,156,.60)}
             .evaluation-decision-body{border:1px solid rgba(206,168,238,.34);border-radius:7px;background:rgba(46,31,96,.78);padding:8px 10px}
+            .evaluation-summary-grid--3{grid-template-columns:repeat(3,minmax(0,1fr))}
             @media(max-width:900px){.evaluation-summary-grid{grid-template-columns:1fr}}
             </style>
             """,
@@ -775,7 +782,7 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
         )
         st.markdown(
             f"<div class='evaluation-summary-heading'>{html.escape(heading_text)}</div>"
-            f"<div class='evaluation-summary-grid'>{''.join(cards)}</div>",
+            f"<div class='evaluation-summary-grid{' evaluation-summary-grid--3' if len(cards) == 3 else ''}'>{''.join(cards)}</div>",
             unsafe_allow_html=True,
         )
         return
@@ -819,9 +826,9 @@ def render_combined_topic_distribution(datasets):
         return
 
     sizes = pd.DataFrame(distribution_rows)
-    st.altair_chart(alt.Chart(sizes).mark_bar(color=GTA_PRIMARY).encode(
+    st.altair_chart((alt.Chart(sizes).mark_bar(color=GTA_PRIMARY).encode(
         x="jumlah:Q", y=alt.Y("topik:N", sort="-x"),
-        tooltip=["topik", "jumlah"]), width="stretch")
+        tooltip=["topik", "jumlah"])).configure_axisY(labelLimit=320), width="stretch")
 
 
 def render_topic_visualizations(dataset, search_query=""):
@@ -897,21 +904,6 @@ def render_topic_visualizations(dataset, search_query=""):
                     st.caption("Word cloud untuk topik ini belum tersedia.")
 
 
-def _dark_figure(path):
-    """Salinan gelap grafik, dengan judul "Skenario N" dipotong saat ditampilkan (file tidak diubah)."""
-    from PIL import Image, ImageChops
-    dark = os.path.join(ROOT, "assets", "dark_figures", os.path.basename(path))
-    image = Image.open(dark if os.path.exists(dark) else path).convert("RGB")
-    diff = ImageChops.difference(image, Image.new("RGB", image.size, image.getpixel((0, 0))))
-    rows = [diff.crop((0, y, image.width, y + 1)).getbbox() is not None for y in range(image.height // 5)]
-    if True not in rows:
-        return image
-    y = rows.index(True)
-    while y < len(rows) and rows[y]:
-        y += 1
-    return image.crop((0, y, image.width, image.height))
-
-
 def render_evaluation_for_language(lang, dataset):
     meta = dataset["meta"]
     st.markdown(f"### Model bahasa {LANG_NAMES[lang]}")
@@ -933,7 +925,8 @@ def render_evaluation_for_language(lang, dataset):
             for csv_path in csv_files:
                 st.dataframe(pd.read_csv(csv_path).round(3), width="stretch", hide_index=True)
             for figure_path in figure_files:
-                st.image(_dark_figure(figure_path))
+                dark = os.path.join(ROOT, "assets", "eval_figures", os.path.basename(figure_path))
+                st.image(dark if os.path.exists(dark) else figure_path, width="stretch")
             render_interpretation(lang, key, "Ringkasan temuan", card_grid=True)
     if not found:
         st.info("Belum ada hasil skenario. Jalankan notebook 03 untuk bahasa ini.")
