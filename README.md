@@ -86,3 +86,11 @@ Langkah 1-3 juga bisa dijalankan dari `notebooks/01_scraping.ipynb`.
 - Lemmatization Inggris: simplemma (https://github.com/adbar/simplemma)
 - Topic modelling: BERTopic (M. Grootendorst, 2022), https://github.com/MaartenGr/BERTopic
 - Sentence embeddings: `paraphrase-multilingual-MiniLM-L12-v2` (sentence-transformers)
+
+## Catatan revisi tampilan (sidebar dan animasi)
+
+- Background sidebar memakai `app/assets/sidebar.jpg` (gambar referensi baru), disisipkan sebagai data URI sehingga tampil sama saat dijalankan lokal maupun di Streamlit Community Cloud. Background halaman utama (`app/assets/background.jpg`) tidak berubah.
+- Animasi dibuat dengan CSS (`transition` dan `@keyframes`): hover kartu, fade-in statistik, hover dan indikator halaman aktif pada navigasi, serta glow background yang sangat halus. Animasi otomatis nonaktif bila sistem pengguna meminta *reduced motion*.
+- Count-up angka statistik memakai skrip kecil yang hanya mengubah teks tampilan sementara; nilai akhir selalu sama dengan nilai hasil perhitungan Python.
+- Modal (`st.dialog`) hanya muncul setelah tombol ditekan: "Lihat rincian topik" (Dashboard) dan "Penjelasan metrik evaluasi" (Evaluasi Model).
+- Tidak ada perubahan pada data, preprocessing, model, parameter, metrik, grafik, maupun fitur Input & Prediksi.
