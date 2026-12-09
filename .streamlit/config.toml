@@ -2,7 +2,7 @@
 # File ini harus berada di folder .streamlit pada root proyek (sejajar dengan folder app/).
 [theme]
 base = "dark"
-primaryColor = "#D986AA"
-backgroundColor = "#111426"
-secondaryBackgroundColor = "#171B30"
-textColor = "#F2EFF7"
+primaryColor = "#E8629C"
+backgroundColor = "#150F2E"
+secondaryBackgroundColor = "#1D1542"
+textColor = "#F6EEFF"

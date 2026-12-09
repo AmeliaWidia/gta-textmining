@@ -30,13 +30,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from interpretasi import INTERPRETASI, PERBANDINGAN  # noqa: E402
 
 LANG_NAMES = {"en": "Inggris", "id": "Indonesia"}
-PAGE_NAMES = ["Dashboard Topik", "Evaluasi", "Input", "Tentang"]
+PAGE_NAMES = ["Dashboard", "Input & Prediksi", "Eksplorasi Topik", "Evaluasi Model", "Tentang"]
 SCENARIO_TITLES = {
     "s1": "Variasi Preprocessing",
     "s2": "Ekstraksi Fitur",
     "s3": "Perbandingan Algoritma",
     "s4": "Penentuan Jumlah Cluster",
 }
+# Urutan tampilan di halaman Evaluasi: penentuan jumlah cluster lebih dulu. Hanya urutan tampil; data/berkas tidak berubah.
+EVALUATION_DISPLAY_ORDER = ("s4", "s1", "s2", "s3")
 
 # Palet warna (diambil dari gambar referensi: langit sunset pink-oranye-ungu + aksen teal).
 GTA_PRIMARY = "#E8629C"   # pink utama
@@ -66,9 +68,11 @@ st.set_page_config(page_title="GTA VI Topic Explorer", page_icon="🎮", layout=
 st.markdown(
     """
     <style>
-    /* Desktop: sidebar terkendali, konten utama memakai sisa ruang. */
+    /* Desktop: sidebar terkendali, konten utama memakai sisa ruang.
+       Lebar sidebar hanya dipaksa saat sidebar TERBUKA; saat ditutup ruangnya dilepas (perilaku bawaan Streamlit)
+       sehingga konten utama otomatis berada di tengah. */
     @media (min-width: 1200px) {
-        section[data-testid="stSidebar"][aria-expanded="true"] {
+        section[data-testid="stSidebar"]:not([data-collapsed="true"]):not([aria-expanded="false"]) {
             box-sizing: border-box !important;
             width: clamp(300px, 18.8vw, 340px) !important;
             min-width: clamp(300px, 18.8vw, 340px) !important;
@@ -93,7 +97,7 @@ st.markdown(
 
     /* Layar menengah: sidebar mengikuti lebar viewport dengan batas aman. */
     @media (min-width: 769px) and (max-width: 1199px) {
-        section[data-testid="stSidebar"][aria-expanded="true"] {
+        section[data-testid="stSidebar"]:not([data-collapsed="true"]):not([aria-expanded="false"]) {
             box-sizing: border-box !important;
             width: clamp(260px, 24vw, 310px) !important;
             min-width: clamp(260px, 24vw, 310px) !important;
@@ -118,7 +122,7 @@ st.markdown(
 
     /* Layar kecil: biarkan mekanisme collapse/drawer bawaan Streamlit bekerja. */
     @media (max-width: 768px) {
-        section[data-testid="stSidebar"][aria-expanded="true"] {
+        section[data-testid="stSidebar"] {
             width: min(84vw, 20rem) !important;
             min-width: min(84vw, 20rem) !important;
             max-width: min(84vw, 20rem) !important;
@@ -202,12 +206,6 @@ button[data-testid="stBaseButton-secondary"]{background:rgba(42,29,90,.78);borde
   background:linear-gradient(90deg,#E8629C,#BC60A2);border:1px solid rgba(255,255,255,.18);color:#fff}
 .stButton > button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{filter:brightness(1.08);border-color:rgba(255,255,255,.35)}
 
-/* Judul kartu selalu utuh: boleh turun baris */
-[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *,[data-testid="stMetricValue"],[data-testid="stMetricValue"] *{
-  white-space:normal !important;overflow:visible !important;text-overflow:clip !important;overflow-wrap:break-word}
-[data-testid="stMain"] [data-testid="stColumn"] [data-testid="stElementContainer"]:has(> [data-testid="stMetric"]),
-[data-testid="stMain"] [data-testid="stColumn"] [data-testid="stMetric"]{min-height:7.2rem}
-
 /* Input, textarea, select, number, file uploader */
 [data-baseweb="input"],[data-baseweb="textarea"],[data-baseweb="select"] > div{
   background-color:rgba(18,12,40,.82) !important;border-color:rgba(206,168,238,.38) !important}
@@ -238,16 +236,16 @@ button[data-baseweb="tab"][aria-selected="true"]{color:var(--gta-pink)}
 """
 _background_uri = _background_data_uri()
 _app_background = (
-    "background:linear-gradient(160deg,rgba(17,20,38,.68) 0%,rgba(45,36,73,.76) 50%,rgba(86,48,82,.80) 100%),"
+    "background:linear-gradient(180deg,rgba(21,15,46,.64) 0%,rgba(21,15,46,.80) 50%,rgba(21,15,46,.90) 100%),"
     f"url('{_background_uri}') center center / cover no-repeat fixed !important;"
     if _background_uri else
-    "background:linear-gradient(160deg,#2A1D5A 0%,#150F2E 100%) fixed !important;"
+    "background:linear-gradient(180deg,#2A1D5A 0%,#150F2E 100%) fixed !important;"
 )
 _sidebar_uri = _sidebar_background_data_uri()
 # Lapisan (atas -> bawah): overlay gelap agar teks terbaca, lalu gambar referensi sidebar.
 _sidebar_background = (
     "background:"
-    "linear-gradient(180deg,rgba(25,24,45,.50) 0%,rgba(25,24,45,.58) 45%,rgba(25,24,45,.74) 100%),"
+    "linear-gradient(180deg,rgba(21,15,46,.50) 0%,rgba(21,15,46,.58) 45%,rgba(21,15,46,.74) 100%),"
     f"url('{_sidebar_uri}') 50% 50% / cover no-repeat !important;"
     if _sidebar_uri else
     "background:linear-gradient(180deg,rgba(27,19,64,.93),rgba(21,14,46,.96)) !important;"
@@ -305,7 +303,7 @@ _FX_CSS = """
 [data-testid="stSidebar"] label[data-baseweb="radio"]{
   position:relative;overflow:hidden;box-sizing:border-box;width:100%;cursor:pointer;
   padding:.6rem .9rem .6rem 1.1rem;border-radius:12px;border:1px solid rgba(206,168,238,.18);
-  background:rgba(25,24,45,.34);
+  background:rgba(21,15,46,.34);
   transition:background-color .3s var(--gta-ease),border-color .3s var(--gta-ease),
              box-shadow .3s var(--gta-ease),transform .3s var(--gta-ease)}
 /* lingkaran radio disembunyikan; status aktif ditunjukkan oleh highlight dan bar aksen */
@@ -396,6 +394,25 @@ div[role="dialog"],[data-testid="stDialog"] > div > div{background:rgba(27,19,64
   [data-testid="stMetric"],div[role="dialog"],[data-testid="stDialog"],[data-testid="stDialog"] > div > div{animation:none}
   *,*::before,*::after{transition-duration:.001ms !important}
 }
+
+
+/* ===== Judul card dan label terbaca utuh: boleh turun baris, tanpa ellipsis ===== */
+[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] *,
+[data-testid="stExpander"] summary,[data-testid="stExpander"] summary *,
+.stButton > button p{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;
+  overflow-wrap:break-word;word-break:normal}
+[data-testid="stMetricLabel"]{line-height:1.3}
+/* Angka tidak dipecah per digit; ukuran menyesuaikan lebar layar agar muat di dalam kartu */
+[data-testid="stMetricValue"],[data-testid="stMetricValue"] *{line-height:1.2;overflow:visible !important;
+  text-overflow:clip !important;white-space:normal;overflow-wrap:normal !important;word-break:keep-all}
+[data-testid="stMain"] [data-testid="stMetricValue"],[data-testid="stMain"] [data-testid="stMetricValue"] *{
+  font-size:clamp(1.35rem,2.7vw,2.25rem) !important}
+@media (max-width:1000px){[data-testid="stMain"] [data-testid="stMetric"]:not([class*="st-key-gta_card"] *){padding:.7rem .75rem}}
+.evaluation-card-title,.language-comparison-card-title,.final-model-title,.gta-sidebar-model-card *{overflow-wrap:break-word !important;word-break:normal}
+/* Kartu metrik dalam satu baris sama tinggi walau judulnya satu atau dua baris */
+[data-testid="stHorizontalBlock"] > [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] > [data-testid="stMetric"]){height:100%}
+[data-testid="stElementContainer"]:has(> [data-testid="stMetric"]){flex:1 1 auto}
+[data-testid="stMain"] [data-testid="stMetric"]{box-sizing:border-box;height:100%}
 
 /* Skrip penyuntik tidak boleh menyisakan ruang kosong */
 [data-testid="stElementContainer"]:has(> [data-testid="stHtml"] script),
@@ -735,9 +752,13 @@ def _inline_markdown_to_html(value):
     return text.replace("\n", "<br>")
 
 
-def _sentence_bullets(text):
-    parts = re.split(r"(?<=[.!?])\s+(?=\*{0,2}[A-Z])", str(text).strip())
-    return "".join(f"<li>{_inline_markdown_to_html(part)}</li>" for part in parts)
+_SENTENCE_SPLIT = re.compile(r"(?<!mis\.)(?<!dll\.)(?<!dsb\.)(?<!yaitu\.)(?<=[.!?])\s+(?=[A-Z0-9*(])")
+
+
+def _bullet_items_html(description):
+    """Satu interpretasi menjadi beberapa poin (satu kalimat per poin). Isi teks tidak diubah."""
+    sentences = [part.strip() for part in _SENTENCE_SPLIT.split(str(description).strip()) if part.strip()]
+    return "".join(f"<li>{_inline_markdown_to_html(sentence)}</li>" for sentence in sentences)
 
 
 def render_interpretation(lang, key, heading=None, card_grid=False):
@@ -757,14 +778,14 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
                 f"<section class='{card_class}'>"
                 f"<div class='evaluation-card-title'>{_inline_markdown_to_html(label)}</div>"
                 "<div class='evaluation-card-divider'></div>"
-                f"<div class='{body_class}'><ul>{_sentence_bullets(description)}</ul></div>"
+                f"<div class='{body_class}'><ul>{_bullet_items_html(description)}</ul></div>"
                 "</section>"
             )
         st.markdown(
             """
             <style>
             .evaluation-summary-heading{font-size:17px;font-weight:700;line-height:1.3;margin:6px 0 10px;color:inherit}
-            .evaluation-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;width:100%;align-items:stretch}
+            .evaluation-summary-grid{display:grid;grid-template-columns:repeat(var(--summary-cols,2),minmax(0,1fr));gap:10px 12px;width:100%;align-items:stretch}
             .evaluation-card{box-sizing:border-box;min-width:0;min-height:0;border:1px solid rgba(206,168,238,.38);border-radius:10px;background:rgba(24,17,52,.74);padding:11px 14px;color:inherit}
             .evaluation-card-title{font-size:15px;font-weight:700;line-height:1.3;margin:0;color:inherit;overflow-wrap:anywhere}
             .evaluation-card-divider{height:1px;background:rgba(206,168,238,.38);margin:7px 0 8px}
@@ -774,15 +795,15 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
             .evaluation-card-body li:last-child{margin-bottom:0}
             .evaluation-card--decision{background:rgba(46,31,96,.78);border-color:rgba(232,98,156,.60)}
             .evaluation-decision-body{border:1px solid rgba(206,168,238,.34);border-radius:7px;background:rgba(46,31,96,.78);padding:8px 10px}
-            .evaluation-summary-grid--3{grid-template-columns:repeat(3,minmax(0,1fr))}
-            @media(max-width:900px){.evaluation-summary-grid{grid-template-columns:1fr}}
+            @media(max-width:850px){.evaluation-summary-grid{grid-template-columns:1fr !important}}
             </style>
             """,
             unsafe_allow_html=True,
         )
+        grid_columns = 3 if len(cards) == 3 else 2
         st.markdown(
             f"<div class='evaluation-summary-heading'>{html.escape(heading_text)}</div>"
-            f"<div class='evaluation-summary-grid{' evaluation-summary-grid--3' if len(cards) == 3 else ''}'>{''.join(cards)}</div>",
+            f"<div class='evaluation-summary-grid' style='--summary-cols:{grid_columns}'>{''.join(cards)}</div>",
             unsafe_allow_html=True,
         )
         return
@@ -826,9 +847,9 @@ def render_combined_topic_distribution(datasets):
         return
 
     sizes = pd.DataFrame(distribution_rows)
-    st.altair_chart((alt.Chart(sizes).mark_bar(color=GTA_PRIMARY).encode(
+    st.altair_chart(alt.Chart(sizes).mark_bar(color=GTA_PRIMARY).encode(
         x="jumlah:Q", y=alt.Y("topik:N", sort="-x"),
-        tooltip=["topik", "jumlah"])).configure_axisY(labelLimit=320), width="stretch")
+        tooltip=["topik", "jumlah"]), width="stretch")
 
 
 def render_topic_visualizations(dataset, search_query=""):
@@ -904,6 +925,88 @@ def render_topic_visualizations(dataset, search_query=""):
                     st.caption("Word cloud untuk topik ini belum tersedia.")
 
 
+@st.cache_data(show_spinner=False)
+def _dark_figure_png(path, mtime):
+    """Tampilan gelap untuk grafik skenario (PNG asli berlatar putih; berkas aslinya tidak diubah).
+
+    - Latar putih menjadi transparan sehingga kartu gelap terlihat; teks/garis netral (hitam/abu) menjadi
+      warna teks terang. Warna berwarna (garis, batang) dipertahankan.
+    - Awalan "Skenario N -" pada judul yang tertanam di gambar dihilangkan dengan memotong dan
+      menengahkan ulang sisa judul (tanpa mengetik ulang teks)."""
+    import io
+    import numpy as np
+    from PIL import Image
+
+    pixels = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    height, width, _ = pixels.shape
+    lightest = pixels.min(axis=2)
+
+    try:
+        dark = lightest < 245
+        rows = dark.any(axis=1)
+        top = int(np.argmax(rows))
+        bottom = top
+        while bottom < height and rows[bottom]:
+            bottom += 1
+        columns = np.where(dark[top:bottom].any(axis=0))[0]
+        gap = 4
+        words, start, previous = [], columns[0], columns[0]
+        for column in columns[1:]:
+            if column - previous > gap:
+                words.append((start, previous)); start = column
+            previous = column
+        words.append((start, previous))
+        hyphen_rows = int(dark[top:bottom, words[2][0]:words[2][1] + 1].any(axis=1).sum()) if len(words) > 3 else 99
+        if len(words) > 3 and hyphen_rows <= 4 and (words[1][1] - words[1][0]) <= 14:
+            rest = pixels[top:bottom, words[3][0]:words[-1][1] + 1].copy()
+            band_center = (words[0][0] + words[-1][1]) / 2
+            pixels[top:bottom, :, :] = 255.0
+            left = int(round(band_center - rest.shape[1] / 2))
+            left = max(0, min(left, width - rest.shape[1]))
+            pixels[top:bottom, left:left + rest.shape[1], :] = rest
+            lightest = pixels.min(axis=2)
+    except Exception:
+        pass  # bila pola judul tidak dikenali, gambar tetap ditampilkan apa adanya
+
+    # Piksel berwarna (garis, batang, titik) dipertahankan persis. Piksel tepi berwarna (antialiasing dengan
+    # putih) dijadikan semi-transparan dengan warna garisnya agar tidak muncul halo terang di latar gelap.
+    # Piksel netral (putih/abu/hitam): putih menjadi transparan, hitam/abu menjadi warna teks terang.
+    chroma = pixels.max(axis=2) - pixels.min(axis=2)
+    radius = 2
+    padded_chroma = np.pad(chroma, radius)
+    padded_pixels = np.pad(pixels, ((radius, radius), (radius, radius), (0, 0)))
+    best_chroma, best_color = chroma.copy(), pixels.copy()
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            neighbour = padded_chroma[radius + dy:radius + dy + height, radius + dx:radius + dx + width]
+            take = neighbour > best_chroma
+            best_chroma = np.where(take, neighbour, best_chroma)
+            best_color = np.where(take[..., None], padded_pixels[radius + dy:radius + dy + height,
+                                                                 radius + dx:radius + dx + width], best_color)
+
+    def hue_direction(values, spread):
+        return (values - values.min(axis=2, keepdims=True)) / np.maximum(spread, 1.0)[..., None]
+
+    same_hue = np.abs(hue_direction(pixels, chroma) - hue_direction(best_color, best_chroma)).max(axis=2) < 0.3
+    partial = (chroma >= 8) & (best_chroma >= 48) & same_hue & (chroma < best_chroma * 0.97)
+    core = (chroma >= 48) & ~partial
+    neutral_alpha = 1.0 - lightest / 255.0
+    alpha = np.where(core, 1.0, np.where(partial, np.clip(chroma / np.maximum(best_chroma, 1.0), 0, 1), neutral_alpha))
+    color = np.where(core[..., None], pixels,
+                     np.where(partial[..., None], best_color, np.array([246.0, 238.0, 255.0])))  # teks tema
+    rgba = np.dstack([color, alpha * 255.0]).astype(np.uint8)
+    buffer = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def render_dark_figure(path):
+    try:
+        st.image(_dark_figure_png(path, os.path.getmtime(path)))
+    except Exception:
+        st.image(path)
+
+
 def render_evaluation_for_language(lang, dataset):
     meta = dataset["meta"]
     st.markdown(f"### Model bahasa {LANG_NAMES[lang]}")
@@ -914,7 +1017,7 @@ def render_evaluation_for_language(lang, dataset):
 
     st.subheader("Hasil Pengujian")
     found = False
-    for key in ("s4", "s1", "s2", "s3"):
+    for key in EVALUATION_DISPLAY_ORDER:
         csv_files = sorted(glob.glob(os.path.join(ROOT, "results", f"{key}_*_{lang}.csv")))
         figure_files = sorted(glob.glob(os.path.join(ROOT, "results", "figures", f"{key}_*_{lang}.png")))
         if not csv_files and not figure_files:
@@ -925,8 +1028,7 @@ def render_evaluation_for_language(lang, dataset):
             for csv_path in csv_files:
                 st.dataframe(pd.read_csv(csv_path).round(3), width="stretch", hide_index=True)
             for figure_path in figure_files:
-                dark = os.path.join(ROOT, "assets", "eval_figures", os.path.basename(figure_path))
-                st.image(dark if os.path.exists(dark) else figure_path, width="stretch")
+                render_dark_figure(figure_path)
             render_interpretation(lang, key, "Ringkasan temuan", card_grid=True)
     if not found:
         st.info("Belum ada hasil skenario. Jalankan notebook 03 untuk bahasa ini.")
@@ -1302,7 +1404,7 @@ def render_input_page():
 # Halaman Eksplorasi Topik
 # ---------------------------------------------------------------------------
 def render_exploration(datasets):
-    st.header("Eksplorasi Topik")
+    st.title("Eksplorasi Topik")
     st.caption("Jelajahi distribusi, peta topik, rasio likes, kata kunci, dan komentar representatif dari kedua model.")
     query = st.text_input("Cari topik", placeholder="Cari berdasarkan nama topik atau kata kunci...")
     st.caption("Distribusi jumlah komentar ditampilkan satu kali dan mencakup kedua model. Pencarian hanya menyaring daftar detail topik.")
@@ -1620,6 +1722,8 @@ datasets = {lang: load_dataset(lang) for lang in langs}
 
 st.sidebar.title("GTA VI Topic Explorer")
 st.sidebar.caption("Eksplorasi topik komentar YouTube GTA VI")
+st.sidebar.markdown("**Navigasi utama**")
+page = st.sidebar.radio("Pilih halaman", PAGE_NAMES, index=0, label_visibility="collapsed")
 st.sidebar.divider()
 
 st.sidebar.markdown("**Dataset Overview**")
@@ -1701,34 +1805,15 @@ with st.sidebar.expander("Informasi Model", expanded=False):
 
 st.sidebar.caption("Dataset: komentar YouTube tentang GTA VI setelah rilis.")
 
-st.markdown("""<style>
-:root{--bg:#111426;--bg2:#171B30;--card:#252940;--panel:#2D3049;--pink:#D986AA;--purple:#A88BC5;--teal:#72C5BF;--text:#F2EFF7;--text2:#C0BDCE;--line:rgba(185,164,214,.28)}
-html,body{background:var(--bg)}
-[data-testid="stMainBlockContainer"]{margin-left:auto!important;margin-right:auto!important;padding-left:clamp(1rem,2.5vw,2.5rem)!important;padding-right:clamp(1rem,2.5vw,2.5rem)!important}
-.stApp [data-testid="stMain"] [data-testid="stMetric"],.stApp [data-testid="stExpander"] details,
-.stApp [class*="st-key-gta_card"],.stApp .evaluation-card,.stApp .final-model-single-card,.stApp .language-comparison-card,
-.stApp .gta-sidebar-model-card,.stApp .gta-sidebar-model-notice{background:rgba(37,41,64,.88)!important;border-color:var(--line)!important;border-radius:12px;box-shadow:0 6px 20px rgba(8,9,20,.25)}
-.stApp .evaluation-card--decision,.stApp .evaluation-decision-body,.stApp .discussion-focus-table th,.stApp .shared-topic-table th,.stApp .final-model-config-badge{background:var(--panel)!important}
-.stApp .discussion-focus-table td,.stApp .shared-topic-table td{background:var(--bg2)!important}
-.stApp [data-testid="stDataFrame"],.stApp [data-testid="stTable"]{background:var(--bg2);border-color:var(--line)}
-.stApp [data-testid="stMetric"]{height:100%;box-sizing:border-box;padding:.8rem 1rem}
-.stApp [data-testid="stMetricLabel"],.stApp [data-testid="stMetricLabel"] *,.stApp [data-testid="stMetricValue"] *{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:break-word;height:auto!important}
-.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp [class*="card-title"]{overflow-wrap:break-word;white-space:normal;text-wrap:balance}
-.stApp .evaluation-card{height:100%}
-@media(min-width:901px){.stApp .evaluation-card--decision:nth-child(4){grid-column:1/-1}}
-.stApp [data-testid="stTabs"] [role="tablist"]{flex-wrap:wrap;background:rgba(23,27,48,.88);border-radius:12px;padding:0 1rem;gap:1.5rem}
-.stApp [role="tab"][aria-selected="true"]{color:var(--pink)}
-</style>""", unsafe_allow_html=True)
-
-tab_dashboard, tab_evaluation, tab_input, tab_about = st.tabs(PAGE_NAMES)
-with tab_dashboard:
+if page == "Dashboard":
     render_dashboard(datasets)
-    render_exploration(datasets)
-with tab_evaluation:
-    render_evaluation(datasets)
-with tab_input:
+elif page == "Input & Prediksi":
     render_input_page()
-with tab_about:
+elif page == "Eksplorasi Topik":
+    render_exploration(datasets)
+elif page == "Evaluasi Model":
+    render_evaluation(datasets)
+else:
     render_about()
 
 _inject_count_up()
