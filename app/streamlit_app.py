@@ -770,7 +770,10 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
     if card_grid:
         heading_text = heading or "Ringkasan temuan"
         cards = []
-        for label, description in items:
+        # Kartu keputusan selalu di baris sendiri (di bawah); kartu interpretasi lain di baris di atasnya.
+        ordered_items = ([item for item in items if "keputusan" not in item[0].strip().casefold()]
+                         + [item for item in items if "keputusan" in item[0].strip().casefold()])
+        for label, description in ordered_items:
             is_decision = "keputusan" in label.strip().casefold()
             card_class = "evaluation-card evaluation-card--decision" if is_decision else "evaluation-card"
             body_class = "evaluation-card-body evaluation-decision-body" if is_decision else "evaluation-card-body"
@@ -793,14 +796,21 @@ def render_interpretation(lang, key, heading=None, card_grid=False):
             .evaluation-card-body ul{padding-left:1rem;margin:0}
             .evaluation-card-body li{padding-left:2px;margin:0 0 4px}
             .evaluation-card-body li:last-child{margin-bottom:0}
-            .evaluation-card--decision{background:rgba(46,31,96,.78);border-color:rgba(232,98,156,.60)}
+            .evaluation-card--decision{grid-column:1 / -1;background:rgba(46,31,96,.78);border-color:rgba(232,98,156,.60)}
             .evaluation-decision-body{border:1px solid rgba(206,168,238,.34);border-radius:7px;background:rgba(46,31,96,.78);padding:8px 10px}
             @media(max-width:850px){.evaluation-summary-grid{grid-template-columns:1fr !important}}
             </style>
             """,
             unsafe_allow_html=True,
         )
-        grid_columns = 3 if len(cards) == 3 else 2
+        decision_count = sum(1 for label, _ in items if "keputusan" in label.strip().casefold())
+        regular_count = len(items) - decision_count
+        if decision_count:
+            # n kartu interpretasi (maks. 3) sebaris, lalu keputusan satu baris penuh di bawahnya
+            grid_columns = min(max(regular_count, 1), 3)
+        else:
+            # tanpa keputusan: 3 kartu satu baris, 4 kartu dua baris x dua kolom
+            grid_columns = regular_count if regular_count <= 3 else 2
         st.markdown(
             f"<div class='evaluation-summary-heading'>{html.escape(heading_text)}</div>"
             f"<div class='evaluation-summary-grid' style='--summary-cols:{grid_columns}'>{''.join(cards)}</div>",
